@@ -65,6 +65,51 @@ class BriefingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'URL'):
             b.validate_digest(d, sources)
 
+    def test_optional_invalid_signals_are_removed_without_weakening_validation(self):
+        d, sources = fixture()
+        good = d['signals'][0].copy()
+        d['signals'] = [dict(good, context='x' * 501), dict(good, value='3.0%'),
+                        dict(good, as_of='first\nsecond'), dict(good, source='unknown'),
+                        dict(good, evidence=None), good]
+        with patch('builtins.print') as log:
+            b.filter_optional_signals(d, sources)
+        self.assertEqual(d['signals'], [good])
+        self.assertEqual(b.validate_digest(d, sources), d)
+        diagnostics = ' '.join(str(call) for call in log.call_args_list)
+        self.assertIn('context: 501 characters exceeds 500', diagnostics)
+        self.assertIn('verbatim', diagnostics)
+        self.assertIn('as_of: unexpected line break', diagnostics)
+        self.assertIn('unknown source', diagnostics)
+        self.assertIn('evidence: expected string', diagnostics)
+        d['signals'] = [dict(good, context='x' * 501)]
+        b.filter_optional_signals(d, sources)
+        self.assertEqual(d['signals'], [])
+        d['summary'][0]['sources'] = ['unknown']
+        with self.assertRaisesRegex(ValueError, 'source'):
+            b.validate_digest(d, sources)
+
+    def test_multiline_evidence_must_match_original_exactly(self):
+        d, sources = fixture()
+        sources[0]['text'] = '생산성\n2.5% 증가.'
+        d['signals'][0]['evidence'] = sources[0]['text']
+        self.assertEqual(b.validate_digest(d, sources), d)
+        d['signals'][0]['evidence'] = '생산성 2.5% 증가.'
+        with self.assertRaisesRegex(ValueError, 'verbatim'):
+            b.validate_digest(d, sources)
+
+    def test_generation_keeps_valid_briefing_when_optional_signals_fail(self):
+        d, sources = fixture()
+        d['signals'][0]['context'] = 'x' * 501
+        response = Mock(choices=[Mock(finish_reason='stop', message=Mock(content=json.dumps(d)))])
+        client = Mock()
+        client.chat.completions.create.return_value = response
+        with patch.dict(b.os.environ, {'OPENAI_API_KEY': 'test-only'}), patch.object(b, 'OpenAI') as factory:
+            factory.return_value.__enter__.return_value = client
+            result = b.analyze_sources(sources)
+        self.assertEqual(result['signals'], [])
+        self.assertEqual(client.chat.completions.create.call_count, 2)
+        self.assertEqual(b.validate_digest(result, sources), result)
+
     def test_shortfall_must_be_explicit_and_unknown_sources_fail(self):
         d, sources = fixture()
         d['short_reason'] = ''

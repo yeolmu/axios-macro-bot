@@ -57,6 +57,9 @@ Bold는 **중요 개념이나 수치**에만 선택적으로, 문장 앞에 몰�
 summary와 watchlist도 입력 source id로 인용한다. 뉴스별 sources 필수.
 market signals는 입력 원문에 실제 등장하는 수치만 0~3개. 최신 시세인 척하지 말고 지표 기준 시점
 as_of를 명시하고, 수치를 그대로 옮긴 evidence를 넣는다. 없으면 빈 배열.
+각 market signal의 label/value/context/as_of/evidence는 비어 있지 않은 문자열이며 각각 500자 이하이다.
+표시 필드는 줄바꿈 없이 간결하게 쓰고 evidence는 원문에서 value를 포함하는 정확한 연속 구절만 복사한다.
+확실한 원문 근거가 없거나 조건을 충족하지 못하는 지표는 제외한다. 본문은 지표 없이도 분량 목표를 충족한다.
 제목은 핵심 뉴스나 전체를 통합하는 차분한 인사이트. 🌐, 날짜, 고정 브랜드명, 테스트 번호는 넣지 않는다.
 어려운 개념은 본문에서 설명하고 관련 concepts 용어를 지정한다. URL은 생성하지 않는다.
 각 source의 article_links에서 선택한 URL은 뉴스의 links에 넣을 수 있다. 없는 URL 생성 금지.
@@ -248,6 +251,53 @@ def digest_text(d):
     return '\n'.join(parts).replace('**', '')
 
 
+def validate_signal(signal, by_id):
+    if not isinstance(signal, dict):
+        raise ValueError('Market signal must be an object')
+    source = signal.get('source')
+    if not isinstance(source, str) or source not in by_id:
+        raise ValueError('Market signal unknown source')
+    for key in ('label', 'value', 'context', 'as_of', 'evidence'):
+        value = signal.get(key)
+        if not isinstance(value, str):
+            raise ValueError(f'Market signal {key}: expected string')
+        if not value.strip():
+            raise ValueError(f'Market signal {key}: empty text')
+        if len(value) > 500:
+            raise ValueError(f'Market signal {key}: {len(value)} characters exceeds 500')
+        # Evidence is not displayed; exact source excerpts may span lines.
+        if key != 'evidence' and ('\r' in value or '\n' in value):
+            raise ValueError(f'Market signal {key}: unexpected line break')
+    if signal['evidence'] not in by_id[source]['text'] or signal['value'] not in signal['evidence']:
+        raise ValueError('Market signal value/evidence must match the original verbatim')
+
+
+def filter_optional_signals(d, sources):
+    """Drop only invalid optional signals; never relax core editorial validation."""
+    if not isinstance(d, dict):
+        raise ValueError('Digest must be an object')
+    signals = d.get('signals')
+    if not isinstance(signals, list):
+        print('Market signals omitted: expected an array', flush=True)
+        d['signals'] = []
+        return d
+    by_id = {s['id']: s for s in sources}
+    valid = []
+    for index, signal in enumerate(signals, 1):
+        try:
+            validate_signal(signal, by_id)
+        except ValueError as exc:
+            # Errors contain field names and constraints, never source text.
+            print(f'Market signal {index} omitted: {exc}', flush=True)
+            continue
+        if len(valid) == 3:
+            print(f'Market signal {index} omitted: maximum three valid signals', flush=True)
+            continue
+        valid.append(signal)
+    d['signals'] = valid
+    return d
+
+
 def validate_digest(d, sources):
     by_id = {s['id']: s for s in sources}
     def refs(values):
@@ -287,14 +337,10 @@ def validate_digest(d, sources):
         allowed = {url for ref in story['sources'] for url in by_id[ref]['article_links']}
         if any(url not in allowed or not safe_url(url) for url in story.get('links', [])):
             raise ValueError('Article URL must come from the cited original')
-    if len(d['signals']) > 3:
-        raise ValueError('At most three market signals')
+    if not isinstance(d['signals'], list) or len(d['signals']) > 3:
+        raise ValueError('Expected an array of at most three market signals')
     for s in d['signals']:
-        refs([s['source']])
-        for key in ('label', 'value', 'context', 'as_of', 'evidence'):
-            line(s[key], 500)
-        if s['evidence'] not in by_id[s['source']]['text'] or s['value'] not in s['evidence']:
-            raise ValueError('Market signal value/evidence must match the original verbatim')
+        validate_signal(s, by_id)
     length = len(digest_text(d))
     enough_sources = len(sources) >= 3 and sum(len(s['text']) for s in sources) >= 12000
     if length < 5000 and enough_sources:
@@ -320,11 +366,11 @@ def analyze_sources(sources):
                 if choice.finish_reason != 'stop':
                     raise ValueError('Incomplete briefing generation')
                 try:
-                    result = validate_digest(json.loads(choice.message.content), sources)
+                    result = validate_digest(filter_optional_signals(json.loads(choice.message.content), sources), sources)
                     print(f'Generation pass {review + 1}, attempt {attempt + 1}: validated {len(digest_text(result))} characters', flush=True)
                     break
                 except (ValueError, KeyError, TypeError) as exc:
-                    print(f'Generation pass {review + 1}, attempt {attempt + 1}: structural validation repair required', flush=True)
+                    print(f'Generation pass {review + 1}, attempt {attempt + 1}: structural validation repair required ({type(exc).__name__})', flush=True)
                     if attempt == 2:
                         raise
                     messages += [{'role': 'assistant', 'content': choice.message.content},
