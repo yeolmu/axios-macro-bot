@@ -44,7 +44,7 @@ INSTRUCTIONS = '''
 Axios Macro와 Semafor Flagship/Washington DC, 뉴닉, Nature Briefing을 한 호로 통합한다.
 경제35%, 세계정치20%, 한국정치사회15%, 과학15%, 기술15%는 유연한 지향점이다.
 원문 없는 분야를 지어내지 않는다. 경제 논리로 다른 분야를 억지로 해석하지 않는다.
-본문은 공백 포함 5,000~6,000자 목표, 10~12분 읽기. 분량 계산은 title, summary,
+본문은 공백 포함 약 5,500자 목표, 10~12분 읽기. 상한은 6,000자이다. 분량 계산은 title, summary,
 sections의 name/title/text/details/implication, watchlist의 text, signals의 label/value/context/as_of,
 concepts의 용어를 합한 문자 수이다. 출처 ID와 URL은 제외한다.
 원문이 정말 부족하면 더 짧게 쓰고 short_reason을 구체적으로 밝힌다. 중복으로 채우지 않는다.
@@ -345,7 +345,13 @@ def validate_digest(d, sources):
     enough_sources = len(sources) >= 3 and sum(len(s['text']) for s in sources) >= 12000
     if length < 5000 and enough_sources:
         raise ValueError(f'Editorial length {length}; sufficient source material requires 5000–6000 characters')
-    if length > 6000 or length < 5000 and not str(d.get('short_reason', '')).strip():
+    if length > 6000:
+        raise ValueError(
+            f'본문 {length}자. 상한 6,000자를 맞추려면 최소 {length - 6000}자를 줄여야 한다. '
+            f'약 5,500자(약 {length - 5500}자 감축)를 목표로 중복 설명과 하위 불렛부터 압축하고, '
+            '핵심 사실·수치·불확실성과 출처 참조는 보존하라.'
+        )
+    if length < 5000 and not str(d.get('short_reason', '')).strip():
         raise ValueError(f'Editorial length {length}; target 5000–6000, shorter needs concrete short_reason')
     return d
 
@@ -377,7 +383,7 @@ def analyze_sources(sources):
                                  {'role': 'user', 'content': f'검증 오류: {exc}. 원문 근거를 유지하고 전체 JSON을 수정하라.'}]
             if review == 0:
                 messages += [{'role': 'assistant', 'content': json.dumps(result, ensure_ascii=False)},
-                             {'role': 'user', 'content': '초안을 원문과 대조해 최종 JSON을 출력하라. 수치·주체·시점·인과·불확실성·정치 균형·연구 단계·중복을 검토하고 근거 없는 내용을 삭제하라. 해석은 implication에만, facts는 본문에. 분량 목표와 출처를 유지하라.'}]
+                             {'role': 'user', 'content': '초안을 원문과 대조해 최종 JSON을 출력하라. 수치·주체·시점·인과·불확실성·정치 균형·연구 단계·중복을 검토하고 근거 없는 내용을 삭제하라. 해석은 implication에만, facts는 본문에. 약 5,500자를 목표로 하며 6,000자를 넘기지 말고 출처를 유지하라.'}]
     return result
 
 

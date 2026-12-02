@@ -241,6 +241,30 @@ class BriefingTests(unittest.TestCase):
         self.assertIn('cancel-in-progress: false', content)
         self.assertIn("if: github.event_name != 'push'", content)
 
+    def test_overlong_draft_gets_measured_editing_feedback(self):
+        digest, sources = fixture()
+        story = digest['sections'][0]['stories'][0]
+        story['bullets'] = [{'text': '가' * 550, 'details': []} for _ in range(8)]
+        story['bullets'][0]['details'] = ['나' * 500, '다' * 500]
+        acceptable = json.dumps(digest)
+        story['bullets'][1]['details'] = ['라' * 550, '마' * 550]
+        length = len(b.digest_text(digest))
+        oversized = json.dumps(digest)
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            Mock(choices=[Mock(finish_reason='stop', message=Mock(content=content))])
+            for content in (oversized, acceptable, acceptable)
+        ]
+        with patch.dict(b.os.environ, {'OPENAI_API_KEY': 'test-only'}), patch.object(b, 'OpenAI') as factory:
+            factory.return_value.__enter__.return_value = client
+            result = b.analyze_sources(sources)
+        self.assertEqual(result, json.loads(acceptable))
+        self.assertEqual(client.chat.completions.create.call_count, 3)
+        repair = client.chat.completions.create.call_args_list[1].kwargs['messages'][-1]['content']
+        self.assertIn(f'본문 {length}자', repair)
+        self.assertIn(f'최소 {length - 6000}자', repair)
+        self.assertIn('중복 설명과 하위 불렛', repair)
+
     def test_generation_repairs_then_reviews_before_delivery(self):
         d, sources = fixture()
         client = Mock()
