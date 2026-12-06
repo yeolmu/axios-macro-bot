@@ -227,8 +227,36 @@ class BriefingTests(unittest.TestCase):
                 clock.now.return_value = self.end + timedelta(days=1)
                 self.assertEqual(b.run(self.end, dry_run=True), 'dry_run_ready')
             deliver.assert_not_called()
+            factory.assert_called_once()
             factory.return_value.create.assert_not_called()
             factory.return_value.append.assert_not_called()
+
+    def test_delivery_reconnects_after_generation_and_rechecks_state(self):
+        digest, sources = fixture()
+        reader, writer = Mock(), Mock()
+        for connection in (reader, writer):
+            connection.login.return_value = ('OK', [])
+        delivery_context = Mock()
+        delivery_context.__enter__ = Mock(return_value=writer)
+        delivery_context.__exit__ = Mock(return_value=False)
+        state = (self.start, set(), False)
+        with patch.dict(b.os.environ, {'EMAIL_USER': b.SOURCE_ACCOUNT, 'SEMAFOR_EMAIL_PASS': 'test-only'}), \
+             patch.object(b.imaplib, 'IMAP4_SSL', side_effect=[reader, delivery_context]) as connect, \
+             patch.object(b, 'load_state', return_value=state) as load, \
+             patch.object(b, 'collect_sources', return_value=sources), \
+             patch.object(b, 'analyze_sources', return_value=digest) as analyze, \
+             patch.object(b, 'deliver', return_value='sent') as deliver:
+            def generate(_sources):
+                reader.logout.assert_called_once()
+                connect.assert_called_once()
+                return digest
+
+            analyze.side_effect = generate
+            self.assertEqual(b.run(self.end), 'sent')
+            self.assertEqual(load.call_args_list[-1].args, (writer,))
+            self.assertEqual(load.call_args_list[-1].kwargs, {'dry_run': False})
+            self.assertIs(deliver.call_args.args[0], writer)
+            delivery_context.__exit__.assert_called_once()
 
     def test_only_new_workflow_can_send(self):
         root = Path(__file__).resolve().parents[1] / '.github/workflows'

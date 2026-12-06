@@ -524,29 +524,6 @@ def run(end, dry_run=False, output='artifacts/briefing'):
             other = imaplib.IMAP4_SSL('imap.gmail.com', timeout=60)
             checked(other.login(axios_account, get_required_env('EMAIL_PASS')), 'LOGIN Axios')
             sources += collect_sources(other, start, end, seen, bootstrap=bootstrap, axios_only=True, account=axios_account)
-        unique = {}
-        for source in sources:
-            if source['fingerprint'] not in seen:
-                unique.setdefault(source['fingerprint'], source)
-        sources = sorted(unique.values(), key=lambda s: s['received_at'])
-        for n, source in enumerate(sources, 1):
-            source['id'] = f's{n}'
-        # First bridge must exclude already-published Axios also within the migration interval.
-        if not sources:
-            return 'no_sources'
-        print(json.dumps({'start': start.isoformat(), 'end': end.isoformat(), 'sources': len(sources),
-                          'kinds': sorted({s['kind'] for s in sources}), 'dry_run': dry_run}), flush=True)
-        digest = analyze_sources(sources)
-        msg, token = build_message(digest, sources, start, end, recipient)
-        print(f'Validated editorial characters: {len(digest_text(digest))}; From: {msg["From"]}', flush=True)
-        if dry_run:
-            path = Path(output)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.with_suffix('.eml').write_bytes(msg.as_bytes())
-            path.with_suffix('.html').write_text(msg.get_body(preferencelist=('html',)).get_content(), encoding='utf-8')
-            path.with_suffix('.json').write_text(json.dumps(digest, ensure_ascii=False, indent=2), encoding='utf-8')
-            return 'dry_run_ready'
-        return deliver(mail, password, msg, token, start, end, sources)
     finally:
         for connection in (other, mail):
             if connection:
@@ -554,6 +531,38 @@ def run(end, dry_run=False, output='artifacts/briefing'):
                     connection.logout()
                 except (OSError, imaplib.IMAP4.error):
                     pass
+
+    unique = {}
+    for source in sources:
+        if source['fingerprint'] not in seen:
+            unique.setdefault(source['fingerprint'], source)
+    sources = sorted(unique.values(), key=lambda s: s['received_at'])
+    for n, source in enumerate(sources, 1):
+        source['id'] = f's{n}'
+    # First bridge must exclude already-published Axios also within the migration interval.
+    if not sources:
+        return 'no_sources'
+    print(json.dumps({'start': start.isoformat(), 'end': end.isoformat(), 'sources': len(sources),
+                      'kinds': sorted({s['kind'] for s in sources}), 'dry_run': dry_run}), flush=True)
+    digest = analyze_sources(sources)
+    msg, token = build_message(digest, sources, start, end, recipient)
+    print(f'Validated editorial characters: {len(digest_text(digest))}; From: {msg["From"]}', flush=True)
+    if dry_run:
+        path = Path(output)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.with_suffix('.eml').write_bytes(msg.as_bytes())
+        path.with_suffix('.html').write_text(msg.get_body(preferencelist=('html',)).get_content(), encoding='utf-8')
+        path.with_suffix('.json').write_text(json.dumps(digest, ensure_ascii=False, indent=2), encoding='utf-8')
+        return 'dry_run_ready'
+    # Generation can take minutes. Open a fresh IMAP session before writing.
+    with imaplib.IMAP4_SSL('imap.gmail.com', timeout=60) as delivery_mail:
+        checked(delivery_mail.login(SOURCE_ACCOUNT, password), 'LOGIN delivery')
+        current_state = load_state(delivery_mail, dry_run=False)
+        if end <= current_state[0]:
+            return 'already_published'
+        if current_state != (start, seen, bootstrap):
+            raise RuntimeError('Delivery state changed during generation; start a fresh run')
+        return deliver(delivery_mail, password, msg, token, start, end, sources)
 
 
 def main():
