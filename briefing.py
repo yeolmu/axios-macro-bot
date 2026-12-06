@@ -8,6 +8,7 @@ import json
 import os
 import re
 import smtplib
+from collections import Counter
 from datetime import datetime, timedelta
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -26,8 +27,14 @@ JOURNAL = 'MG_BRIEFING_JOURNAL'
 CLAIM_PREFIX = 'MG_BRIEFING_CLAIM_'
 SECTIONS = ['ECONOMY & INVESTING', 'WORLD AFFAIRS', 'KOREA', 'SCIENCE', 'TECHNOLOGY']
 KINDS = ['Axios Macro', 'Flagship', 'Washington DC', '뉴닉', 'Nature Briefing']
+REF_SOURCE_LABELS = {
+    'Axios Macro': 'Axios',
+    'Flagship': 'Semafor',
+    'Washington DC': 'Semafor DC',
+    'Nature Briefing': 'Nature',
+}
 FONT = "font-family:'D2Coding','Sarasa Mono K','NanumGothicCoding','Noto Sans Mono CJK KR',Consolas,'Courier New',monospace;"
-BODY = FONT + 'font-size:15px;line-height:1.8;color:#d3dfe4;word-break:keep-all;overflow-wrap:break-word;'
+BODY = FONT + 'font-size:15px;line-height:1.8;color:#26302A;word-break:keep-all;overflow-wrap:break-word;'
 CONCEPTS = {
     '통화정책': 'https://www.federalreserve.gov/monetarypolicy.htm',
     '국내총생산': 'https://www.bea.gov/data/gdp/gross-domestic-product',
@@ -389,45 +396,66 @@ def analyze_sources(sources):
 
 def rich(text):
     escaped = html.escape(text)
-    return re.sub(r'\*\*(.+?)\*\*', r'<strong style="font-weight:700;color:#f1f6f7;">\1</strong>', escaped)
+    return re.sub(r'\*\*(.+?)\*\*', r'<strong style="font-weight:700;color:#17201A;">\1</strong>', escaped)
 
 
 def section_heading(label):
-    return f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:32px 0 18px;"><tr><td style="border-top:1px solid #455951;padding-top:15px;{FONT}font-size:12px;line-height:19px;font-weight:700;letter-spacing:1px;color:#79e2b1;">{html.escape(label)}</td></tr></table>'
+    return f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:32px 0 18px;"><tr><td style="border-top:1px solid #A4ADA3;padding-top:15px;{FONT}font-size:12px;line-height:19px;font-weight:700;letter-spacing:1px;color:#176047;">{html.escape(label)}</td></tr></table>'
 
 
-def numbered(text, number, color='#79e2b1'):
+def numbered(text, number, color='#176047'):
     return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:9px 0;"><tr><td width="32" valign="top" style="{BODY}color:{color};font-size:13px;">{number}</td><td valign="top" style="{BODY}">{rich(text)}</td></tr></table>'
 
 
-def link(url, label):
+def link(url, label, *, title=None):
     if not safe_url(url):
         raise ValueError('Unsafe URL')
-    return f'<a href="{html.escape(url, quote=True)}" style="{FONT}color:#79e2b1;text-decoration:underline;">{html.escape(label)}</a>'
+    if title is None:
+        style = 'color:#176047;text-decoration:underline;'
+        title_attr = ''
+    else:
+        style = ('color:#59665D;text-decoration:underline;text-decoration-color:#A4ADA3;'
+                 'text-underline-offset:2px;white-space:nowrap;')
+        title_attr = f' title="{html.escape(title, quote=True)}"'
+    return f'<a href="{html.escape(url, quote=True)}" style="{FONT}{style}"{title_attr}>{html.escape(label)}</a>'
 
 
 def ref_line(items):
-    return f'<p style="{FONT}font-size:12px;line-height:1.65;color:#91a2ab;margin:14px 0 23px;padding-top:9px;border-top:1px dashed #34434b;">REF / ' + ' · '.join(items) + '</p>'
+    totals = Counter(label for _, label, _ in items)
+    seen = Counter()
+    links = []
+    for url, label, title in items:
+        seen[label] += 1
+        visible = f'{label} {seen[label]}' if totals[label] > 1 else label
+        links.append(link(url, visible, title=title))
+    separator = ' <span aria-hidden="true" style="color:#8D978D;">·</span> '
+    return (f'<p style="{FONT}font-size:11px;line-height:1.7;color:#59665D;margin:5px 0 19px;">REF / '
+            + separator.join(links) + '</p>')
 
 
 def render(d, sources, start, end):
     by_id = {s['id']: s for s in sources}
     def references(ids):
-        return [link(by_id[i]['original'], by_id[i]['kind'] + ' · ' + by_id[i]['subject']) for i in ids]
-    body = [f'<div style="margin:25px 0 10px;{FONT}color:#79e2b1;font-size:12px;">&gt; load market_signals</div>']
+        refs = []
+        for source_id in ids:
+            source = by_id[source_id]
+            kind = source['kind']
+            refs.append((source['original'], REF_SOURCE_LABELS.get(kind, kind), kind + ' · ' + source['subject']))
+        return refs
+    body = [f'<div style="margin:25px 0 10px;{FONT}color:#176047;font-size:12px;">&gt; load market_signals</div>']
     if d['signals']:
-        body.append('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#192229" style="background:#192229;border:1px solid #34434b;"><tr>')
+        body.append('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F1F2E8" style="background:#F1F2E8;border:1px solid #C9CEC3;border-left:4px solid #E8BF79;"><tr>')
         for s in d['signals']:
-            body.append(f'<td valign="top" style="padding:10px 8px;{FONT}border-right:1px solid #34434b;"><div style="font-size:10px;line-height:15px;color:#92a5af;">{html.escape(s["label"])}</div><div style="font-size:19px;line-height:29px;color:#e8bf79;font-weight:700;">{html.escape(s["value"])}</div><div style="font-size:10px;line-height:15px;color:#92a5af;">{html.escape(s["context"])}</div></td>')
+            body.append(f'<td valign="top" style="padding:10px 8px;{FONT}border-right:1px solid #C9CEC3;"><div style="font-size:10px;line-height:15px;color:#505D54;">{html.escape(s["label"])}</div><div style="font-size:19px;line-height:29px;color:#754A12;font-weight:700;">{html.escape(s["value"])}</div><div style="font-size:10px;line-height:15px;color:#505D54;">{html.escape(s["context"])}</div></td>')
         body.append('</tr></table>')
         for s in d['signals']:
             origin = by_id[s['source']]
-            body.append(f'<div style="{FONT}font-size:10px;line-height:16px;color:#8699a3;margin-top:7px;">기준 / {html.escape(s["as_of"])} · SOURCE / ' + ' · '.join(references([s['source']])) + ' · 수신 / ' + html.escape(origin['received_at']) + ' · 수집 / ' + html.escape(origin.get('collected_at', end.isoformat())) + '</div>')
+            body.append(f'<div style="{FONT}font-size:10px;line-height:16px;color:#505D54;margin-top:7px;">기준 / {html.escape(s["as_of"])} · SOURCE / ' + link(origin['original'], origin['kind'] + ' · ' + origin['subject']) + ' · 수신 / ' + html.escape(origin['received_at']) + ' · 수집 / ' + html.escape(origin.get('collected_at', end.isoformat())) + '</div>')
     else:
         body.append(f'<p style="{BODY}">이번 수집 원문에서 확인 가능한 시장 수치 없음.</p>')
     missing = set(KINDS) - {s['kind'] for s in sources}
     if missing:
-        body.append(f'<p style="{FONT}font-size:12px;color:#e8bf79;">미수신: {html.escape(", ".join(sorted(missing)))}. 수신된 자료로 발행합니다.</p>')
+        body.append(f'<p style="{FONT}font-size:12px;color:#754A12;">미수신: {html.escape(", ".join(sorted(missing)))}. 수신된 자료로 발행합니다.</p>')
     if d.get('short_reason'):
         body.append(f'<p style="{BODY}">{html.escape(d["short_reason"])}</p>')
     body.append(section_heading('[ 00 ] EXECUTIVE SUMMARY'))
@@ -439,28 +467,28 @@ def render(d, sources, start, end):
         if not section['stories']:
             body.append(f'<p style="{BODY}">이번 수집 자료에 근거한 주요 소식 없음.</p>')
         for story in section['stories']:
-            body.append(f'<h2 style="{FONT}font-size:22px;line-height:1.45;letter-spacing:-.5px;font-weight:700;color:#eff4f6;margin:22px 0 14px;">{html.escape(story["title"])}</h2>')
+            body.append(f'<h2 style="{FONT}font-size:22px;line-height:1.45;letter-spacing:-.5px;font-weight:700;color:#17201A;margin:22px 0 14px;">{html.escape(story["title"])}</h2>')
             body.append(f'<ul style="{BODY}margin:0 0 14px;padding:0 0 0 20px;list-style-type:disc;">')
             for b in story['bullets']:
                 body.append('<li style="margin:0 0 10px;padding-left:2px;">' + rich(b['text']))
                 if b['details']:
-                    body.append(f'<ul style="{FONT}color:#a6b8c2;font-size:14px;line-height:1.7;margin:6px 0 0;padding-left:18px;list-style-type:circle;">')
+                    body.append(f'<ul style="{FONT}color:#445349;font-size:14px;line-height:1.7;margin:6px 0 0;padding-left:18px;list-style-type:circle;">')
                     body.extend('<li style="margin:0 0 5px;">' + rich(t) + '</li>' for t in b['details'])
                     body.append('</ul>')
                 body.append('</li>')
             body.append('</ul>')
             if story.get('implication'):
-                body.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#18252a" style="background:#18252a;margin:16px 0;border-left:2px solid #79e2b1;"><tr><td style="padding:12px 14px;{BODY}font-size:14px;"><div style="{FONT}font-size:11px;line-height:17px;color:#79e2b1;margin-bottom:5px;">&gt; IMPLICATION / 해석</div>{rich(story["implication"])}</td></tr></table>')
+                body.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#EAF4EB" style="background:#EAF4EB;margin:16px 0;border-left:4px solid #79E2B1;"><tr><td style="padding:12px 14px;{BODY}font-size:14px;"><div style="{FONT}font-size:11px;line-height:17px;color:#176047;margin-bottom:5px;">&gt; IMPLICATION / 해석</div>{rich(story["implication"])}</td></tr></table>')
             refs = references(story['sources'])
-            refs += [link(u, '기사 원문') for u in story.get('links', [])]
-            refs += [link(CONCEPTS[c], c) for c in story.get('concepts', [])]
+            refs += [(u, '기사 원문', '기사 원문') for u in story.get('links', [])]
+            refs += [(CONCEPTS[c], c, c) for c in story.get('concepts', [])]
             body.append(ref_line(refs))
     body.append(section_heading('[ WATCHLIST ]'))
     for item in d['watchlist']:
-        body.append(numbered(item['text'], '[ ]', '#e8bf79'))
+        body.append(numbered(item['text'], '[ ]', '#754A12'))
         body.append(ref_line(references(item['sources'])))
-    body.append(f'<div style="border-top:1px solid #455951;margin:28px 0 12px;padding-top:16px;{FONT}font-size:12px;color:#79e2b1;">&gt; END OF BRIEFING</div>')
-    body.append(f'<p style="{FONT}font-size:12px;line-height:1.65;color:#91a2ab;">원자료: Axios Macro, Semafor Flagship, Washington DC, 뉴닉, Nature Briefing. 자동 편집 · 투자 권유가 아닙니다.</p>')
+    body.append(f'<div style="border-top:1px solid #A4ADA3;margin:28px 0 12px;padding-top:16px;{FONT}font-size:12px;color:#176047;">&gt; END OF BRIEFING</div>')
+    body.append(f'<p style="{FONT}font-size:12px;line-height:1.65;color:#505D54;">원자료: Axios Macro, Semafor Flagship, Washington DC, 뉴닉, Nature Briefing. 자동 편집 · 투자 권유가 아닙니다.</p>')
     template = (Path(__file__).parent / 'templates/terminal.html').read_text(encoding='utf-8')
     values = {'edition': end.strftime('%Y%m%d'), 'date': end.strftime('%Y.%m.%d / %a').upper(),
               'title': d['title'], 'coverage': f'수집 구간(KST): {start:%Y-%m-%d %H:%M} ≤ 수신 시각 < {end:%Y-%m-%d %H:%M}'}

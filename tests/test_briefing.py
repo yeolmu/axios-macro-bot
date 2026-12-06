@@ -47,13 +47,29 @@ class BriefingTests(unittest.TestCase):
         self.assertEqual(wire['From'], 'Macro Gorilla <sub.seounyeol@gmail.com>')
         markup = msg.get_body(preferencelist=('html',)).get_content()
         for expected in ['max-width:600px', 'font-size:15px;line-height:1.8', 'font-size:22px',
-                         'Sarasa Mono K', 'Courier New', '#080c10', '#10161c', '#192229', '#79e2b1',
+                         'Sarasa Mono K', 'Courier New', 'content="light"', '#F1F1E9', '#FCFBF3', '#F1F2E8',
+                         '#79E2B1', '#E8BF79', 'font-size:11px;line-height:1.7;color:#59665D',
+                         '>Axios</a>', 'title="Axios Macro · 검증 원문"',
                          '[ 00 ]', '[ 05 ]', 'WATCHLIST', 'REF /', 'IMPLICATION / 해석', '수집 /']:
             self.assertIn(expected, markup)
         for excluded in ['PILOT', 'TEST', '디자인 테스트', '{{']:
             self.assertNotIn(excluded, markup)
         self.assertIn('<strong style=', markup)
         self.assertIn('&lt;script&gt;', b.rich('<script>'))
+
+    def test_reference_labels_disambiguate_same_publisher_and_preserve_links(self):
+        d, sources = fixture()
+        first = sources[0]
+        second = dict(first, id='s2', subject='두 번째 "원문"', original='https://example.com/?edition=2&format=html')
+        sources.append(second)
+        d['summary'][0]['sources'] = ['s1', 's2']
+        markup = b.render(d, sources, self.start, self.end)
+        ref = markup.split('REF / ', 1)[1].split('</p>', 1)[0]
+        self.assertIn('href="' + first['original'] + '"', ref)
+        self.assertIn('href="https://example.com/?edition=2&amp;format=html"', ref)
+        self.assertIn('title="Axios Macro · 두 번째 &quot;원문&quot;">Axios 2</a>', ref)
+        self.assertIn('>Axios 1</a>', ref)
+        self.assertNotIn('>Axios Macro ·', ref)
 
     def test_no_fabricated_signals_or_links(self):
         d, sources = fixture()
