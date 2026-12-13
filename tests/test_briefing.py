@@ -281,7 +281,7 @@ class BriefingTests(unittest.TestCase):
             self.assertNotIn('schedule:', content)
             self.assertNotIn('secrets.', content)
         content = (root / 'briefing.yml').read_text(encoding='utf-8')
-        self.assertIn("cron: '0 1 * * 3,6'", content)
+        self.assertIn("cron: '7 1 * * 3,6'", content)
         self.assertIn('cancel-in-progress: false', content)
         self.assertIn("if: github.event_name != 'push'", content)
 
