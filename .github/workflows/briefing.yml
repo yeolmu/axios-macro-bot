@@ -9,8 +9,8 @@ on:
       - 'requirements.txt'
       - '.github/workflows/**'
   schedule:
-    # Wednesday and Saturday 10:00 KST = 01:00 UTC. Actions may start late.
-    - cron: '0 1 * * 3,6'
+    # Wednesday and Saturday 10:07 KST = 01:07 UTC. Editorial cutoff remains 10:00 KST.
+    - cron: '7 1 * * 3,6'
   workflow_dispatch:
     inputs:
       dry_run:
