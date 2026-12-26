@@ -55,13 +55,22 @@ Axios Macro와 Semafor Flagship/Washington DC, 뉴닉, Nature Briefing을 한 �
 sections의 name/title/text/details/implication, watchlist의 text, signals의 label/value/context/as_of,
 concepts의 용어를 합한 문자 수이다. 출처 ID와 URL은 제외한다.
 원문이 정말 부족하면 더 짧게 쓰고 short_reason을 구체적으로 밝힌다. 중복으로 채우지 않는다.
-GeekNews식 개조식과 하위 불렛을 쓴다. 제목마다 3~6개 핵심 불렛, 배경·개념·쟁점을 충분히 설명한다.
+GeekNews식 개조식을 쓴다. 제목마다 3~6개 핵심 불렛, 배경·개념·쟁점을 충분히 설명한다.
+하위 불렛(details)은 선택 사항이며 추가 정보가 없으면 반드시 빈 배열 []로 둔다. 하위 불렛 수를 채우지 않는다.
+독자의 이해를 실질적으로 높이는 배경, 용어, 작동 원리, 구체적 비교 기준, 추가 사실만 하위 불렛에 넣는다.
+일반적인 면책·당연한 유보를 반복하지 않는다. 원문에 없다는 사실 자체, 독립 검증/동료심사 여부 미제시,
+표본·기간·설계·적용 기준·새 일정 미제시, 경고가 실제 발생은 아님, 주장이나 증언이 법적 책임 확정은 아님,
+전망이 실적 확정은 아님, 견해가 정량 비교 근거는 아님, 서로 다른 사건의 관련성이 확인되지 않는다는 등의
+설명을 기계적으로 붙이지 않는다. 중요한 경우에만 구체적 한계와 그것이 해석을 바꾸는 이유를 짧게 설명한다.
+핵심 사실의 양태(전망·경고·제안·주장·연구 결과), 비교 경로와의 격차(단순 감소율이 아님), 연구 단계 등은
+오해 방지를 위해 필요한 경우 본문 불렛에 직접 통합한다. 불확실성을 숨기거나 확정된 사실로 바꾸지 않는다.
+예: '정전이 발생했다'가 아닌 '전력망 운영자는 여름 정전 가능성을 경고했다'라고 본문에 쓰고 별도 유보는 생략한다.
 Bold는 **중요 개념이나 수치**에만 선택적으로, 문장 앞에 몰아 쓰지 않는다. 불필요한 강조 금지.
 사실과 주장에 주체·출처를 붙이고 편집상 해석은 implication에만 쓴다. implication은 선택 사항이다.
 정치 입장은 동일한 증거 기준으로 다루고 반론·불확실성·재판 단계·정책 검토와 시행을 구분한다.
 과학은 예비/동료심사, 상관/인과, 인간/동물 실험을 구분한다. 수치·단위·시점·인과를 보존한다.
 광고·협찬·구독 안내 제외. 같은 사건은 한 번만 쓰고 출처를 병합한다.
-summary와 watchlist도 입력 source id로 인용한다. 뉴스별 sources 필수.
+summary와 watchlist도 검증을 위해 입력 source id로 인용한다. 뉴스별 sources 필수. Executive Summary의 REF는 화면에 표시하지 않는다.
 market signals는 입력 원문에 실제 등장하는 수치만 0~3개. 최신 시세인 척하지 말고 지표 기준 시점
 as_of를 명시하고, 수치를 그대로 옮긴 evidence를 넣는다. 없으면 빈 배열.
 각 market signal의 label/value/context/as_of/evidence는 비어 있지 않은 문자열이며 각각 500자 이하이다.
@@ -390,7 +399,7 @@ def analyze_sources(sources):
                                  {'role': 'user', 'content': f'검증 오류: {exc}. 원문 근거를 유지하고 전체 JSON을 수정하라.'}]
             if review == 0:
                 messages += [{'role': 'assistant', 'content': json.dumps(result, ensure_ascii=False)},
-                             {'role': 'user', 'content': '초안을 원문과 대조해 최종 JSON을 출력하라. 수치·주체·시점·인과·불확실성·정치 균형·연구 단계·중복을 검토하고 근거 없는 내용을 삭제하라. 해석은 implication에만, facts는 본문에. 약 5,500자를 목표로 하며 6,000자를 넘기지 말고 출처를 유지하라.'}]
+                             {'role': 'user', 'content': '초안을 원문과 대조해 최종 JSON을 출력하라. 수치·주체·시점·인과·불확실성·정치 균형·연구 단계·중복을 검토하고 근거 없는 내용을 삭제하라. 특히 모든 details를 검토하여 새로운 정보나 실질적 해석 가치가 없는 관행적 유보·면책·원문 미제시 설명을 삭제하라. 꼭 필요한 조건은 본문에 자연스럽게 통합하고, 유용한 추가 설명만 details에 남겨라(없으면 []). 전망·경고·주장·연구 결과 등의 상태를 명확히 유지하고 핵심 비교 기준이나 중요한 불확실성은 삭제하지 마라. 해석은 implication에만, facts는 본문에. 약 5,500자를 목표로 하며 6,000자를 넘기지 말고 출처를 유지하라.'}]
     return result
 
 
@@ -461,7 +470,6 @@ def render(d, sources, start, end):
     body.append(section_heading('[ 00 ] EXECUTIVE SUMMARY'))
     for n, item in enumerate(d['summary'], 1):
         body.append(numbered(item['text'], f'{n:02}'))
-        body.append(ref_line(references(item['sources'])))
     for n, section in enumerate(d['sections'], 1):
         body.append(section_heading(f'[ {n:02} ] {section["name"]}'))
         if not section['stories']:
@@ -508,7 +516,7 @@ def build_message(d, sources, start, end, recipient):
     msg['Message-ID'] = f'<mg-briefing-{token}@sub.seounyeol.gmail.com>'
     markup = render(d, sources, start, end)
     msg['X-Macro-Gorilla-Content-SHA256'] = hashlib.sha256(markup.encode()).hexdigest()
-    msg.set_content(BeautifulSoup(markup, 'html.parser').get_text('\n', strip=True))
+    msg.set_content(BeautifulSoup(markup, 'html.parser').body.get_text('\n', strip=True))
     msg.add_alternative(markup, subtype='html')
     return msg, token
 
