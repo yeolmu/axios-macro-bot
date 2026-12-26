@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from unittest.mock import Mock, patch
+from bs4 import BeautifulSoup
 import briefing as b
 
 
@@ -52,8 +53,17 @@ class BriefingTests(unittest.TestCase):
                          '>Axios</a>', 'title="Axios Macro · 검증 원문"',
                          '[ 00 ]', '[ 05 ]', 'WATCHLIST', 'REF /', 'IMPLICATION / 해석', '수집 /']:
             self.assertIn(expected, markup)
-        for excluded in ['PILOT', 'TEST', '디자인 테스트', '{{']:
+        for excluded in ['PILOT', 'TEST', '디자인 테스트', '{{', 'MG_TERMINAL / BRIEFING',
+                         'INDEPENDENT INTELLIGENCE SERVICE', 'LESS NOISE. MORE UNDERSTANDING.']:
             self.assertNotIn(excluded, markup)
+        soup = BeautifulSoup(markup, 'html.parser')
+        self.assertTrue(soup.body.get_text(' ', strip=True).startswith('2026.11.28 / SAT EST. READ: 10–12 MIN'))
+        self.assertTrue(msg.get_body(preferencelist=('plain',)).get_content().startswith('2026.11.28 / SAT'))
+        self.assertEqual(soup.h1.get_text(), d['title'])
+        summary = markup.split('[ 00 ] EXECUTIVE SUMMARY', 1)[1].split('[ 01 ]', 1)[0]
+        self.assertNotIn('REF /', summary)
+        self.assertNotIn('<a ', summary)
+        self.assertIn(d['summary'][0]['text'], summary)
         self.assertIn('<strong style=', markup)
         self.assertIn('&lt;script&gt;', b.rich('<script>'))
 
@@ -62,7 +72,7 @@ class BriefingTests(unittest.TestCase):
         first = sources[0]
         second = dict(first, id='s2', subject='두 번째 "원문"', original='https://example.com/?edition=2&format=html')
         sources.append(second)
-        d['summary'][0]['sources'] = ['s1', 's2']
+        d['sections'][0]['stories'][0]['sources'] = ['s1', 's2']
         markup = b.render(d, sources, self.start, self.end)
         ref = markup.split('REF / ', 1)[1].split('</p>', 1)[0]
         self.assertIn('href="' + first['original'] + '"', ref)
@@ -323,6 +333,9 @@ class BriefingTests(unittest.TestCase):
         self.assertEqual(request['model'], 'gpt-6.1-sol')
         self.assertEqual(request['response_format'], {'type': 'json_object'})
         self.assertIn('원문과 대조', request['messages'][-1]['content'])
+        self.assertIn('추가 정보가 없으면 반드시 빈 배열 []', request['messages'][0]['content'])
+        self.assertIn('관행적 유보', request['messages'][-1]['content'])
+        self.assertIn('중요한 불확실성은 삭제하지 마라', request['messages'][-1]['content'])
         client.chat.completions.create.side_effect = [response('{}', 'length')]
         with patch.dict(b.os.environ, {'OPENAI_API_KEY': 'test-only'}), patch.object(b, 'OpenAI') as factory:
             factory.return_value.__enter__.return_value = client
